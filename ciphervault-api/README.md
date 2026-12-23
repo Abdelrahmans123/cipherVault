@@ -4,7 +4,7 @@ CipherVault encrypts and decrypts any local file with AES-256-CBC. This project 
 
 ## Quick start
 
-Requires PHP 8.3+ with the `openssl` extension, and Composer. The interface also needs Node.js. No database is used.
+Requires PHP 8.4.1 or newer with the `openssl` extension, and Composer. The interface also needs Node.js 24.15 or newer. No database is used.
 
 ```bash
 # API, in this folder

@@ -1,0 +1,11 @@
+# Private notes
+/STUDY-GUIDE.md
+
+# AI assistant configuration, not needed to run the app
+.agents/
+.claude/
+.codex/
+.mcp.json
+AGENTS.md
+CLAUDE.md
+boost.json

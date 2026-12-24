@@ -20,11 +20,11 @@ test('encrypts and restores a file from the terminal', function (): void {
     $restored = $this->tempDir.'/restored.txt';
 
     $this->artisan('encryption:process', ['operation' => 'encrypt', 'input' => $this->plain, 'output' => $this->encrypted])
-        ->expectsQuestion('Passphrase', 'TerminalPass#1')
-        ->expectsQuestion('Confirm passphrase', 'TerminalPass#1')
+        ->expectsQuestion('Passphrase', fakePassphrase())
+        ->expectsQuestion('Confirm passphrase', fakePassphrase())
         ->assertSuccessful();
     $this->artisan('encryption:process', ['operation' => 'decrypt', 'input' => $this->encrypted, 'output' => $restored])
-        ->expectsQuestion('Passphrase', 'TerminalPass#1')
+        ->expectsQuestion('Passphrase', fakePassphrase())
         ->assertSuccessful();
 
     expect(file_get_contents($this->encrypted))->toStartWith('SLENC');
@@ -45,7 +45,7 @@ test('keeps an existing output file when a forced decryption fails', function ()
     file_put_contents($existing, 'keep me');
 
     $this->artisan('encryption:process', ['operation' => 'decrypt', 'input' => $this->plain, 'output' => $existing, '--force' => true])
-        ->expectsQuestion('Passphrase', 'TerminalPass#1')
+        ->expectsQuestion('Passphrase', fakePassphrase())
         ->assertFailed();
 
     expect(file_get_contents($existing))->toBe('keep me');
@@ -66,7 +66,7 @@ test('rejects a short or mistyped passphrase before writing a file', function (s
 })->with([
     'blank' => ['          ', null],
     'too short' => ['short', null],
-    'mismatch' => ['TerminalPass#1', 'TerminalPass#2'],
+    'mismatch' => [fakePassphrase(), fakePassphrase('wrong')],
 ]);
 
 test('rejects an unknown operation', function (): void {

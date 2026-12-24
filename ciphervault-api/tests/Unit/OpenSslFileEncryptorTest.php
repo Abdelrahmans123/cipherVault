@@ -23,8 +23,8 @@ test('encrypts and decrypts payloads across empty, exact-chunk, and multi-chunk 
     $payload = $length > 0 ? random_bytes($length) : '';
     file_put_contents($input, $payload);
 
-    $encryptResult = $this->encryptor->encrypt($input, $encrypted, 'CorrectHorseBatteryStaple!', 'BIN');
-    $decryptResult = $this->encryptor->decrypt($encrypted, $decrypted, 'CorrectHorseBatteryStaple!');
+    $encryptResult = $this->encryptor->encrypt($input, $encrypted, fakePassphrase(), 'BIN');
+    $decryptResult = $this->encryptor->decrypt($encrypted, $decrypted, fakePassphrase());
 
     expect($encryptResult->operation)->toBe('encrypt');
     expect($encryptResult->cipher)->toBe('aes-256-cbc');
@@ -47,12 +47,12 @@ test('writes standard AES-256-CBC that a single independent OpenSSL call can dec
     $encrypted = $this->tempDir.'/output.enc';
     $payload = random_bytes(1024 * 3 + 137);
     file_put_contents($input, $payload);
-    $this->encryptor->encrypt($input, $encrypted, 'CorrectHorseBatteryStaple!', 'bin');
+    $this->encryptor->encrypt($input, $encrypted, fakePassphrase(), 'bin');
     $container = file_get_contents($encrypted);
     $header = $this->encryptor->inspect($encrypted);
 
     // Rebuild the key from the documented container format using PHP's own PBKDF2, not the encryptor.
-    $masterKey = hash_pbkdf2('sha256', 'CorrectHorseBatteryStaple!', $header->salt, $header->iterations, 32, true);
+    $masterKey = hash_pbkdf2('sha256', fakePassphrase(), $header->salt, $header->iterations, 32, true);
     $encryptionKey = hash_hkdf('sha256', $masterKey, 32, 'slenc-v1-aes256cbc-enc');
     $ciphertext = substr($container, $header->headerLength, -32);
 
@@ -65,8 +65,8 @@ test('produces distinct ciphertexts for identical inputs due to random salt and 
     $encB = $this->tempDir.'/b.enc';
     file_put_contents($input, 'Confidential Softlock assessment payload.');
 
-    $this->encryptor->encrypt($input, $encA, 'SharedPassphrase#1', 'txt');
-    $this->encryptor->encrypt($input, $encB, 'SharedPassphrase#1', 'txt');
+    $this->encryptor->encrypt($input, $encA, fakePassphrase(), 'txt');
+    $this->encryptor->encrypt($input, $encB, fakePassphrase(), 'txt');
 
     expect(file_get_contents($encA))->not->toBe(file_get_contents($encB));
 });
@@ -78,7 +78,7 @@ test('inspects valid encrypted container headers and rejects invalid files', fun
     file_put_contents($input, '%PDF-1.7 test content');
     file_put_contents($plain, 'Just a plain text document');
 
-    $this->encryptor->encrypt($input, $encrypted, 'StrongPass123!', 'pdf');
+    $this->encryptor->encrypt($input, $encrypted, fakePassphrase(), 'pdf');
     $header = $this->encryptor->inspect($encrypted);
 
     expect($header)->not->toBeNull();
@@ -95,9 +95,9 @@ test('rejects wrong passphrase without emitting any output file', function (): v
     $encrypted = $this->tempDir.'/secret.enc';
     $decrypted = $this->tempDir.'/restored.txt';
     file_put_contents($input, 'Top secret content');
-    $this->encryptor->encrypt($input, $encrypted, 'RightPassphrase!', 'txt');
+    $this->encryptor->encrypt($input, $encrypted, fakePassphrase(), 'txt');
 
-    expect(fn () => $this->encryptor->decrypt($encrypted, $decrypted, 'WrongPassphrase!'))
+    expect(fn () => $this->encryptor->decrypt($encrypted, $decrypted, fakePassphrase('wrong')))
         ->toThrow(EncryptionException::class, 'passphrase is incorrect');
     expect(is_file($decrypted))->toBeFalse();
 });
@@ -107,14 +107,14 @@ test('rejects tampered ciphertext bytes via HMAC verification', function (): voi
     $encrypted = $this->tempDir.'/secret.enc';
     $decrypted = $this->tempDir.'/restored.txt';
     file_put_contents($input, 'Integrity-protected content');
-    $this->encryptor->encrypt($input, $encrypted, 'RightPassphrase!', 'txt');
+    $this->encryptor->encrypt($input, $encrypted, fakePassphrase(), 'txt');
 
     $bytes = file_get_contents($encrypted);
     $flipOffset = strlen($bytes) - 40;
     $bytes[$flipOffset] = chr(ord($bytes[$flipOffset]) ^ 0xFF);
     file_put_contents($encrypted, $bytes);
 
-    expect(fn () => $this->encryptor->decrypt($encrypted, $decrypted, 'RightPassphrase!'))
+    expect(fn () => $this->encryptor->decrypt($encrypted, $decrypted, fakePassphrase()))
         ->toThrow(EncryptionException::class, 'modified');
     expect(is_file($decrypted))->toBeFalse();
 });
@@ -124,14 +124,14 @@ test('rejects tampered header metadata such as original extension', function ():
     $encrypted = $this->tempDir.'/invoice.enc';
     $decrypted = $this->tempDir.'/invoice.out';
     file_put_contents($input, 'Invoice payload');
-    $this->encryptor->encrypt($input, $encrypted, 'RightPassphrase!', 'pdf');
+    $this->encryptor->encrypt($input, $encrypted, fakePassphrase(), 'pdf');
 
     $bytes = file_get_contents($encrypted);
     // Offset 60 is the first byte of the stored extension ("pdf").
     $bytes[60] = 'x';
     file_put_contents($encrypted, $bytes);
 
-    expect(fn () => $this->encryptor->decrypt($encrypted, $decrypted, 'RightPassphrase!'))
+    expect(fn () => $this->encryptor->decrypt($encrypted, $decrypted, fakePassphrase()))
         ->toThrow(EncryptionException::class);
     expect(is_file($decrypted))->toBeFalse();
 });

@@ -5,7 +5,6 @@ use Illuminate\Http\UploadedFile;
 
 beforeEach(function (): void {
     config()->set('encryption.pbkdf2_iterations', 10_000);
-    $this->tempDir = storage_path('app/private/encryption-tmp');
 });
 
 test('returns 404 json for paths outside the api', function (): void {
@@ -19,7 +18,7 @@ test('inspects a valid encrypted header slice and rejects plain files', function
     $source = tempnam(sys_get_temp_dir(), 'slenc-src-');
     $encrypted = tempnam(sys_get_temp_dir(), 'slenc-enc-');
     file_put_contents($source, 'Sample payload for inspection');
-    $encryptor->encrypt($source, $encrypted, 'InspectPass123!', 'xlsx');
+    $encryptor->encrypt($source, $encrypted, fakePassphrase(), 'xlsx');
 
     $headerBytes = file_get_contents($encrypted, false, null, 0, 128);
     $validSlice = UploadedFile::fake()->createWithContent('header.bin', $headerBytes);
@@ -56,8 +55,8 @@ test('encrypts and decrypts an uploaded file round-trip and deletes temp output'
     $encryptResponse = $this->post(route('api.encryption.process'), [
         'operation' => 'encrypt',
         'file' => $plainFile,
-        'passphrase' => 'UltraSecret#2026',
-        'passphrase_confirmation' => 'UltraSecret#2026',
+        'passphrase' => fakePassphrase(),
+        'passphrase_confirmation' => fakePassphrase(),
         'output_filename' => '../custom/my-notes.enc',
     ], ['Accept' => 'application/json']);
 
@@ -74,13 +73,13 @@ test('encrypts and decrypts an uploaded file round-trip and deletes temp output'
     $decryptResponse = $this->post(route('api.encryption.process'), [
         'operation' => 'decrypt',
         'file' => $encryptedFile,
-        'passphrase' => 'UltraSecret#2026',
+        'passphrase' => fakePassphrase(),
     ], ['Accept' => 'application/json']);
 
     $decryptResponse->assertOk();
     $decryptResponse->assertHeader('X-Output-Filename', 'my-notes.txt');
     expect($decryptResponse->streamedContent())->toBe($originalContent);
-    expect(glob($this->tempDir.'/*.tmp') ?: [])->toBeEmpty();
+    expect(leftoverTempFiles())->toBeEmpty();
 });
 
 test('accepts arbitrary extensionless binary files', function (): void {
@@ -90,8 +89,8 @@ test('accepts arbitrary extensionless binary files', function (): void {
     $response = $this->post(route('api.encryption.process'), [
         'operation' => 'encrypt',
         'file' => $file,
-        'passphrase' => 'BinaryPass#99',
-        'passphrase_confirmation' => 'BinaryPass#99',
+        'passphrase' => fakePassphrase(),
+        'passphrase_confirmation' => fakePassphrase(),
     ], ['Accept' => 'application/json']);
 
     $response->assertOk();
@@ -104,14 +103,14 @@ test('returns 422 json on wrong decryption passphrase and cleans up temp directo
     $source = tempnam(sys_get_temp_dir(), 'slenc-src-');
     $encrypted = tempnam(sys_get_temp_dir(), 'slenc-enc-');
     file_put_contents($source, 'Sensitive data');
-    $encryptor->encrypt($source, $encrypted, 'CorrectPass#1', 'pdf');
+    $encryptor->encrypt($source, $encrypted, fakePassphrase(), 'pdf');
 
     $uploaded = UploadedFile::fake()->createWithContent('secret.enc', file_get_contents($encrypted));
 
     $response = $this->post(route('api.encryption.process'), [
         'operation' => 'decrypt',
         'file' => $uploaded,
-        'passphrase' => 'WrongPass#2',
+        'passphrase' => fakePassphrase('wrong'),
     ], ['Accept' => 'application/json']);
 
     @unlink($source);
@@ -119,7 +118,7 @@ test('returns 422 json on wrong decryption passphrase and cleans up temp directo
 
     $response->assertUnprocessable();
     $response->assertJsonPath('message', 'Decryption failed: the passphrase is incorrect or the file has been modified.');
-    expect(glob($this->tempDir.'/*.tmp') ?: [])->toBeEmpty();
+    expect(leftoverTempFiles())->toBeEmpty();
 });
 
 test('validates required inputs and passphrase rules on encryption', function (): void {
@@ -131,8 +130,8 @@ test('validates required inputs and passphrase rules on encryption', function ()
     $mismatchResponse = $this->postJson(route('api.encryption.process'), [
         'operation' => 'encrypt',
         'file' => UploadedFile::fake()->createWithContent('doc.txt', 'hello'),
-        'passphrase' => 'Short1',
-        'passphrase_confirmation' => 'Different1',
+        'passphrase' => 'short',
+        'passphrase_confirmation' => fakePassphrase(),
     ]);
 
     $mismatchResponse->assertUnprocessable()
@@ -145,10 +144,10 @@ test('returns 422 json without an accept header and never echoes the passphrase'
     $response = $this->post(route('api.encryption.process'), [
         'operation' => 'decrypt',
         'file' => $plainFile,
-        'passphrase' => 'NeverEchoThisSecret',
+        'passphrase' => fakePassphrase(),
     ]);
 
     $response->assertUnprocessable()
         ->assertJsonPath('message', 'The selected file is not a valid encrypted container.')
-        ->assertDontSee('NeverEchoThisSecret');
+        ->assertDontSee(fakePassphrase());
 });

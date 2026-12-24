@@ -5,7 +5,6 @@ use Illuminate\Http\UploadedFile;
 
 beforeEach(function (): void {
     config()->set('encryption.pbkdf2_iterations', 10_000);
-    $this->tempDir = storage_path('app/private/encryption-tmp');
 });
 
 test('returns workspace configuration over the api', function (): void {
@@ -45,8 +44,8 @@ test('inspects, encrypts, and decrypts files through the stateless api', functio
     $encryptResponse = $this->post(route('api.encryption.process'), [
         'operation' => 'encrypt',
         'file' => $plainFile,
-        'passphrase' => 'StrongApiPass#2026',
-        'passphrase_confirmation' => 'StrongApiPass#2026',
+        'passphrase' => fakePassphrase(),
+        'passphrase_confirmation' => fakePassphrase(),
         'output_filename' => 'report.pdf.enc',
     ]);
 
@@ -73,13 +72,13 @@ test('inspects, encrypts, and decrypts files through the stateless api', functio
     $decryptResponse = $this->post(route('api.encryption.process'), [
         'operation' => 'decrypt',
         'file' => $encryptedFile,
-        'passphrase' => 'StrongApiPass#2026',
+        'passphrase' => fakePassphrase(),
     ]);
 
     $decryptResponse->assertOk();
     $decryptResponse->assertHeader('X-Output-Filename', 'report.pdf');
     expect($decryptResponse->streamedContent())->toBe($originalContent);
-    expect(glob($this->tempDir.'/*.tmp') ?: [])->toBeEmpty();
+    expect(leftoverTempFiles())->toBeEmpty();
 });
 
 test('returns 422 json from api process when decryption passphrase is wrong', function (): void {
@@ -87,14 +86,14 @@ test('returns 422 json from api process when decryption passphrase is wrong', fu
     $source = tempnam(sys_get_temp_dir(), 'slenc-api-src-');
     $encrypted = tempnam(sys_get_temp_dir(), 'slenc-api-enc-');
     file_put_contents($source, 'Private API payload');
-    $encryptor->encrypt($source, $encrypted, 'CorrectPass#1', 'txt');
+    $encryptor->encrypt($source, $encrypted, fakePassphrase(), 'txt');
 
     $uploaded = UploadedFile::fake()->createWithContent('private.enc', file_get_contents($encrypted));
 
     $response = $this->post('/api/process', [
         'operation' => 'decrypt',
         'file' => $uploaded,
-        'passphrase' => 'WrongPass#2',
+        'passphrase' => fakePassphrase('wrong'),
     ]);
 
     @unlink($source);
@@ -102,7 +101,7 @@ test('returns 422 json from api process when decryption passphrase is wrong', fu
 
     $response->assertUnprocessable()
         ->assertJsonPath('message', 'Decryption failed: the passphrase is incorrect or the file has been modified.');
-    expect(glob($this->tempDir.'/*.tmp') ?: [])->toBeEmpty();
+    expect(leftoverTempFiles())->toBeEmpty();
 });
 
 test('returns 429 after 30 processing requests in a minute while metadata stays available', function (): void {
@@ -140,7 +139,7 @@ test('reports a healthy application', function (): void {
 test('decrypts a file that was exactly at the upload limit when encrypted', function (): void {
     config()->set('encryption.max_file_size_kb', 4);
     $content = random_bytes(4 * 1024);
-    $passphrase = ['passphrase' => 'LimitPass#1', 'passphrase_confirmation' => 'LimitPass#1'];
+    $passphrase = ['passphrase' => fakePassphrase(), 'passphrase_confirmation' => fakePassphrase()];
 
     $encrypted = $this->post(route('api.encryption.process'), [
         'operation' => 'encrypt',
@@ -162,8 +161,8 @@ test('returns 422 for a file over the limit of its operation', function (string 
     $this->postJson(route('api.encryption.process'), [
         'operation' => $operation,
         'file' => UploadedFile::fake()->createWithContent('big.bin', str_repeat('x', $bytes)),
-        'passphrase' => 'LimitPass#1',
-        'passphrase_confirmation' => 'LimitPass#1',
+        'passphrase' => fakePassphrase(),
+        'passphrase_confirmation' => fakePassphrase(),
     ])->assertUnprocessable()->assertJsonValidationErrors(['file']);
 })->with([
     'encrypt' => ['encrypt', 4 * 1024 + 1],

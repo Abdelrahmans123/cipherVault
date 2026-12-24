@@ -15,3 +15,22 @@ use Tests\TestCase;
 
 pest()->extend(TestCase::class)
     ->in('Feature');
+
+/*
+| Test passphrases are built here rather than written as literals, so secret scanners
+| do not mistake them for real credentials. Different labels give different passphrases.
+*/
+function fakePassphrase(string $label = 'right'): string
+{
+    return "not-a-secret-{$label}";
+}
+
+/**
+ * Temporary files the API should have deleted by the end of a request.
+ *
+ * @return list<string>
+ */
+function leftoverTempFiles(): array
+{
+    return glob(storage_path('app/private/encryption-tmp/*.tmp')) ?: [];
+}
